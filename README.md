@@ -1,47 +1,54 @@
 # Stock Predictor Service
-Предсказатель акций, использующий **gRPC** для связи между сервисами на **Go** и **Python**.
 
-## Структура проекта
+Микросервисное приложение для прогнозирования котировок акций Московской биржи (MOEX), объединяющее backend-сервисы на **Go** и ML-сервис на **Python** через **gRPC / Protocol Buffers**.
+
+## Архитектура
+
 ![Структура проекта](art/structure.png)
 
-Проект состоит из нескольких сервисов:
+### Сервисы
 
-1. **Auth Service**: Сервис для регистрации и аутентификации пользователей, написан на **Golang**.
-2. **Predictor Service**: Сервис, предоставляющий предсказания для акций, написан на **Python**.
-3. **Client**: Клиент для взаимодействия с сервисами.
-4. **Database (PostgreSQL)**: Система для хранения данных пользователей.
+1. **Client / API Gateway (`client/`, Go + Echo, `:8080`)** — единая точка входа для веб-клиента (`/register`, `/login`, `/activate`, `/forgot-password`, `/reset-password`, `/search`, `/predict`), проверка JWT и gRPC-вызовы к внутренним сервисам.
+2. **Auth Service (`auth/`, Go + gRPC, `:42022`)** — регистрация и аутентификация пользователей, выдача JWT, подтверждение аккаунта и сброс пароля по email, хранение пользователей в **PostgreSQL** (`authDB`, `:5432`).
+3. **Predictor Service (`predictor/`, Python + gRPC, `:42020`)** — загрузка часовых свечей с API Московской биржи (`iss.moex.com`), 4-слойная нейросеть **LSTM** (`TensorFlow / Keras`) для прогноза на 24 шага вперёд по окну из 60 часов, дообучение под новые тикеры и кэширование прогнозов в **PostgreSQL** (`predictDB`, `:5440`, TTL 4 часа). В репозитории уже лежат предобученные модели для `SBER`, `TCSG` и `YDEX`.
+4. **Frontend (`front/`, Nginx, `:3000`)** — статический веб-интерфейс для просмотра графиков и прогнозов.
+5. **Protobuf-контракты (`protos/`)** — схемы [`auth.proto`](protos/proto/auth/auth.proto) (`Auth`, `AccountManager`) и [`predict.proto`](protos/proto/predict/predict.proto) (`StonksPredictor`).
 
-Проект запускается с помощью **Docker Compose**.
+## Стек
 
-## Требования
+`Go` · `Echo` · `Python` · `gRPC` · `Protocol Buffers` · `TensorFlow / Keras (LSTM)` · `scikit-learn` · `PostgreSQL` · `Nginx` · `Docker Compose`
 
-### Убедитесь, что у вас установлен Docker и Docker Compose.
+## Запуск через Docker Compose
 
-Для установки Docker и Docker Compose:
+### 1. Клонирование
 
-- [Docker для Windows](https://docs.docker.com/desktop/setup/install/windows-install/)
-- [Docker для macOS](https://docs.docker.com/desktop/setup/install/mac-install/)
-- [Docker для Linux](https://docs.docker.com/engine/install/)
+```bash
+git clone https://github.com/MonoBear123/Predictor.git
+cd Predictor
+```
 
-## Запуск проекта
+### 2. Переменные окружения для отправки писем (опционально)
 
-1. **Клонирование репозитория**:
+Для работы email-активации и сброса пароля задайте переменные в окружении сервиса `auth` (например, через `.env` или `docker-compose.yml`):
 
-   Клонируйте репозиторий с проектом:
+- `SMTP_HOST` (по умолчанию `smtp.mail.ru`)
+- `SMTP_PORT` (по умолчанию `587`)
+- `SMTP_USER` — логин/адрес отправителя
+- `SMTP_PASSWORD` — пароль приложения SMTP
+- `APP_BASE_URL` — базовый хост ссылок в письмах (по умолчанию `localhost:3000`)
 
-   ```bash
-   git clone https://github.com/MonoBear123/proto.git
-   
-2. **Сборка и запуск сервисов**
-   Перейдите в корневую директорию проекта и выполните команду для сборки и запуска всех сервисов с помощью Docker Compose:
+### 3. Сборка и запуск
 
-   ```bash
-   docker-compose up
+```bash
+docker compose up -d --build
+```
 
-3 **Доступ к сервисам**
-После успешного запуска контейнеров, сервисы будут доступны по следующим портам:
+### 4. Порты сервисов
 
-- Auth Service будет доступен на порту 42022.
-- Predictor Service будет доступен на порту 42020.
-- Client будет доступен на порту 8080.
-     
+| Сервис | Назначение | Порт |
+|---|---|---|
+| `frontend` | Веб-интерфейс (Nginx) | `3000` |
+| `client` | HTTP API Gateway (Go Echo) | `8080` |
+| `predictor` | ML-сервис прогнозирования (Python gRPC) | `42020` |
+| `auth` | Сервис аутентификации (Go gRPC) | `42022` |
+| `authDB` / `predictDB` | PostgreSQL | `5432` / `5440` |

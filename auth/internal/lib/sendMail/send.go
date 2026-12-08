@@ -1,7 +1,11 @@
 package sendMail
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"strconv"
+
 	"gopkg.in/gomail.v2"
 )
 
@@ -33,14 +37,30 @@ var (
 )
 
 func SendMessagee(email, subject, token string) error {
+	smtpHost := os.Getenv("SMTP_HOST")
+	if smtpHost == "" {
+		smtpHost = "smtp.mail.ru"
+	}
+	smtpPort := 587
+	if rawPort := os.Getenv("SMTP_PORT"); rawPort != "" {
+		if parsed, err := strconv.Atoi(rawPort); err == nil {
+			smtpPort = parsed
+		}
+	}
+	smtpUser := os.Getenv("SMTP_USER")
+	smtpPassword := os.Getenv("SMTP_PASSWORD")
+	if smtpUser == "" || smtpPassword == "" {
+		return errors.New("SMTP_USER and SMTP_PASSWORD environment variables are required")
+	}
+
 	body := CreateBody(subject, token)
 	msg := gomail.NewMessage()
-	msg.SetHeader("From", "predict.service@mail.ru")
+	msg.SetHeader("From", smtpUser)
 	msg.SetHeader("To", email)
 	msg.SetHeader("Subject", subject)
 	msg.SetBody("text/html", body)
 
-	n := gomail.NewDialer("smtp.mail.ru", 587, "predict.service@mail.ru", "2KRFNX49efzQ9z5r4cjQ")
+	n := gomail.NewDialer(smtpHost, smtpPort, smtpUser, smtpPassword)
 
 	if err := n.DialAndSend(msg); err != nil {
 		return err
@@ -49,7 +69,10 @@ func SendMessagee(email, subject, token string) error {
 }
 
 func CreateBody(subject, token string) string {
-	link := "185.112.102.43:3000"
+	link := os.Getenv("APP_BASE_URL")
+	if link == "" {
+		link = "localhost:3000"
+	}
 	body := VariotyBody[subject]
 	return fmt.Sprintf(body, link, token)
 
